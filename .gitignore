@@ -1,0 +1,21 @@
+# Environment variables
+.env
+.env.*
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# React
+node_modules/
+dist/
+build/
+
+# IDE
+.idea/
+
+# System
+.DS_Store
+Thumbs.db

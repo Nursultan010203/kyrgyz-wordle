@@ -1,0 +1,78 @@
+
+from sqlalchemy import (
+    Column,
+    Integer,
+    String,
+    DateTime,
+    ForeignKey,
+    JSON,
+    func
+)
+from sqlalchemy.orm import relationship
+
+from backend.database import Base
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id = Column(Integer, primary_key=True, index=True)
+    username = Column(String(50), unique=True, nullable=False)
+    password_hash = Column(String(255), nullable=False)
+    created_at = Column(DateTime, server_default=func.now())
+
+    games = relationship("Game", back_populates="user")
+
+
+class Word(Base):
+    __tablename__ = "words"
+
+    id = Column(Integer, primary_key=True, index=True)
+    word = Column(String(10), unique=True, nullable=False)
+    difficulty = Column(String(20))
+    category = Column(String(50))
+
+    games = relationship("Game", back_populates="target_word")
+
+
+class Game(Base):
+    __tablename__ = "games"
+
+    game_id = Column(String(36), primary_key=True)
+
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    target_word_id = Column(Integer, ForeignKey("words.id"), nullable=False)
+
+    attempts = Column(Integer, default=0, nullable=False)
+    status = Column(String(20), default="in_progress", nullable=False)
+
+    started_at = Column(DateTime, server_default=func.now())
+    finished_at = Column(DateTime, nullable=True)
+
+    user = relationship("User", back_populates="games")
+    target_word = relationship("Word", back_populates="games")
+    guesses = relationship(
+        "Guess",
+        back_populates="game",
+        cascade="all, delete-orphan"
+    )
+
+
+class Guess(Base):
+    __tablename__ = "guesses"
+
+    id = Column(Integer, primary_key=True, index=True)
+
+    game_id = Column(
+        String(36),
+        ForeignKey("games.game_id"),
+        nullable=False
+    )
+
+    guessed_word = Column(String(10), nullable=False)
+    attempt_number = Column(Integer, nullable=False)
+    result = Column(JSON, nullable=False)
+
+    created_at = Column(DateTime, server_default=func.now())
+
+    game = relationship("Game", back_populates="guesses")
