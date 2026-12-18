@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from backend.daily_word import get_today_date
 from backend.game_logic import validate_word
 from backend.game_sessions import get_game_state, start_game, submit_guess
+from backend.auth import router as auth_router
 
 app = FastAPI(title="Kyrgyzcha Wordle API")
 
@@ -88,3 +89,8 @@ def make_guess(request: GuessRequest):
         status_code = 404 if result["error"] == "Game not found" else 400
         raise HTTPException(status_code=status_code, detail=result["error"])
     return result
+
+
+
+
+app.include_router(auth_router)
