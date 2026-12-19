@@ -9,7 +9,7 @@ from backend.game_logic import check_word, validate_word
 from backend.models import Game, Guess, Word
 
 
-def start_game(mode="daily", category=None, difficulty=None):
+def start_game(mode="daily", category=None, difficulty=None, user_id=None):
     db = SessionLocal()
     try:
         if mode == "random":
@@ -32,6 +32,7 @@ def start_game(mode="daily", category=None, difficulty=None):
         game_id = str(uuid4())
         game = Game(
             game_id=game_id,
+            user_id=user_id,
             target_word_id=word.id,
             attempts=0,
             status="in_progress",

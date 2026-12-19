@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import "./App.css";
+import { useAuth } from "./AuthContext.jsx";
+import AuthModal from "./AuthModal.jsx";
 
 const ROWS = 6;
 const COLS = 5;
@@ -11,9 +13,12 @@ const KEY_ROWS = [
 const ALLOWED_LETTERS = new Set(KEY_ROWS.flat().filter((k) => k.length === 1));
 const STATUS_RANK = { absent: 1, present: 2, correct: 3 };
 
-function getStorageKey(mode) {
+// Ключ зависит от пользователя: у гостя и у каждого аккаунта своя партия
+function getStorageKey(mode, userKey) {
   const today = new Date().toISOString().slice(0, 10);
-  return mode === "daily" ? `kw_daily_${today}` : "kw_random_game_id";
+  return mode === "daily"
+    ? `kw_daily_${today}_${userKey}`
+    : `kw_random_game_id_${userKey}`;
 }
 
 function buildKeyStates(guesses) {
@@ -31,6 +36,10 @@ function buildKeyStates(guesses) {
 }
 
 export default function App() {
+  const { user, token, ready, logout } = useAuth();
+  const userKey = user ? String(user.id) : "guest";
+
+  const [authOpen, setAuthOpen] = useState(false);
   const [mode, setMode] = useState(() => localStorage.getItem("kw_mode") || "daily");
   const [gameId, setGameId] = useState(null);
   const [status, setStatus] = useState("in_progress");
@@ -40,29 +49,36 @@ export default function App() {
 
   const keyStates = buildKeyStates(history);
 
-  const startNewGame = useCallback(async (targetMode) => {
-    const res = await fetch("/api/game/start", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mode: targetMode }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setMessage(data.detail || "Ката кетти");
-      return;
-    }
-    setGameId(data.game_id);
-    setStatus(data.status);
-    setHistory([]);
-    setCurrent("");
-    setMessage("");
-    localStorage.setItem(getStorageKey(targetMode), data.game_id);
-  }, []);
+  const startNewGame = useCallback(
+    async (targetMode) => {
+      const headers = { "Content-Type": "application/json" };
+      if (token) headers.Authorization = `Bearer ${token}`;
+
+      const res = await fetch("/api/game/start", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ mode: targetMode }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setMessage(data.detail || "Ката кетти");
+        return;
+      }
+      setGameId(data.game_id);
+      setStatus(data.status);
+      setHistory([]);
+      setCurrent("");
+      setMessage("");
+      localStorage.setItem(getStorageKey(targetMode, userKey), data.game_id);
+    },
+    [token, userKey]
+  );
 
   useEffect(() => {
+    if (!ready) return; // ждём проверки сессии, чтобы не создать гостевую партию зря
     let cancelled = false;
     async function loadOrStart() {
-      const savedId = localStorage.getItem(getStorageKey(mode));
+      const savedId = localStorage.getItem(getStorageKey(mode, userKey));
       if (savedId) {
         const res = await fetch(`/api/game/${savedId}`);
         if (res.ok && !cancelled) {
@@ -85,7 +101,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [mode, startNewGame]);
+  }, [mode, ready, userKey, startNewGame]);
 
   const submitCurrentWord = useCallback(async () => {
     if (!gameId || current.length !== COLS) {
@@ -127,12 +143,13 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (e) => {
+      if (authOpen) return; // пока открыто окно входа, клавиши не идут в игру
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       handleKey(e.key);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleKey]);
+  }, [handleKey, authOpen]);
 
   const switchMode = (nextMode) => {
     localStorage.setItem("kw_mode", nextMode);
@@ -142,6 +159,19 @@ export default function App() {
   return (
     <div className="app">
       <header className="header">
+        <div className="userbar">
+          {user ? (
+            <>
+              <span className="hello">Салам, {user.username}</span>
+              <button onClick={logout}>Чыгуу</button>
+            </>
+          ) : (
+            <button className="primary" onClick={() => setAuthOpen(true)}>
+              Кирүү
+            </button>
+          )}
+        </div>
+
         <h1>КЫРГЫЗ WORDLE</h1>
         <div className="controls">
           <button
@@ -208,6 +238,8 @@ export default function App() {
           </div>
         ))}
       </div>
+
+      {authOpen && <AuthModal onClose={() => setAuthOpen(false)} />}
     </div>
   );
 }

@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="ky">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Кирүү — Kyrgyzcha Wordle</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --white: #fff;
+    --soft: rgba(255,255,255,.82);
+    --glass: rgba(18, 28, 18, .34);
+    --glass-border: rgba(255,255,255,.65);
+    --field-border: rgba(255,255,255,.6);
+    --g1: #b4c61a;
+    --g2: #1f9a58;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { min-height: 100%; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    font-family: "Roboto", system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: var(--white);
+    background: #2c3a2a url("/mountains.jpg") center / cover no-repeat fixed;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px 16px;
+  }
+
+  .card {
+    width: 100%;
+    max-width: 380px;
+    padding: 34px 28px 26px;
+    background: var(--glass);
+    border: 1.5px solid var(--glass-border);
+    border-radius: 22px;
+    -webkit-backdrop-filter: blur(14px) saturate(1.1);
+    backdrop-filter: blur(14px) saturate(1.1);
+    box-shadow: 0 18px 50px rgba(0,0,0,.28);
+  }
+  .card.shake { animation: shake .35s; }
+  @keyframes shake {
+    20% { transform: translateX(-6px); }
+    40% { transform: translateX(6px); }
+    60% { transform: translateX(-4px); }
+    80% { transform: translateX(4px); }
+  }
+
+  h1 { margin: 0 0 6px; font-size: 30px; font-weight: 700; line-height: 1.15; }
+  .sub { margin: 0 0 26px; font-size: 14px; color: var(--soft); }
+
+  .field { position: relative; margin-bottom: 14px; }
+  input[type=text], input[type=password] {
+    width: 100%;
+    height: 50px;
+    font: inherit;
+    font-size: 15px;
+    color: var(--white);
+    background: rgba(255,255,255,.06);
+    border: 1.5px solid var(--field-border);
+    border-radius: 14px;
+    padding: 0 48px 0 16px;
+    transition: background .15s, border-color .15s;
+  }
+  input::placeholder { color: rgba(255,255,255,.72); }
+  input:focus { outline: none; background: rgba(255,255,255,.14); border-color: #fff; }
+  input[aria-invalid="true"] { border-color: #ff8a98; }
+  /* keep browser autofill from painting a white box */
+  input:-webkit-autofill {
+    -webkit-text-fill-color: #fff;
+    transition: background-color 9999s ease-out;
+  }
+
+  .icon-btn, .icon {
+    position: absolute;
+    right: 8px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 34px;
+    height: 34px;
+    display: grid;
+    place-items: center;
+    color: rgba(255,255,255,.85);
+  }
+  .icon { pointer-events: none; right: 10px; }
+  .icon-btn { background: none; border: 0; border-radius: 50%; cursor: pointer; }
+  .icon-btn:hover { background: rgba(255,255,255,.14); }
+  svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+  .remember {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    margin: 4px 0 20px;
+    cursor: pointer;
+    user-select: none;
+  }
+  .remember input {
+    appearance: none;
+    width: 18px; height: 18px;
+    margin: 0;
+    border-radius: 4px;
+    border: 1.5px solid rgba(255,255,255,.8);
+    background: transparent;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+  }
+  .remember input:checked { background: #3fae5f; border-color: #3fae5f; }
+  .remember input:checked::after {
+    content: "";
+    width: 9px; height: 5px;
+    border-left: 2px solid #fff;
+    border-bottom: 2px solid #fff;
+    transform: translateY(-1px) rotate(-45deg);
+  }
+
+  .btn {
+    display: block;
+    width: 100%;
+    height: 50px;
+    font: inherit;
+    font-size: 16px;
+    font-weight: 500;
+    color: #fff;
+    text-align: center;
+    text-decoration: none;
+    line-height: 50px;
+    border: 0;
+    border-radius: 14px;
+    cursor: pointer;
+    background: linear-gradient(90deg, var(--g1), var(--g2));
+    transition: filter .15s;
+  }
+  .btn:hover { filter: brightness(1.08); }
+  .btn:disabled { opacity: .65; cursor: progress; }
+  .btn.ghost {
+    background: transparent;
+    border: 1.5px solid var(--field-border);
+    margin-top: 10px;
+    line-height: 47px;
+  }
+  .btn.ghost:hover { background: rgba(255,255,255,.12); filter: none; }
+
+  .switch { margin: 18px 0 0; text-align: center; font-size: 13px; color: var(--soft); }
+  .switch button {
+    background: none; border: 0; padding: 0;
+    font: inherit; font-weight: 700; color: #fff;
+    cursor: pointer; text-decoration: underline; text-underline-offset: 3px;
+  }
+
+  .error {
+    background: rgba(120, 10, 30, .55);
+    border: 1px solid rgba(255,160,175,.6);
+    color: #fff;
+    border-radius: 12px;
+    padding: 10px 12px;
+    font-size: 13.5px;
+    margin-bottom: 14px;
+  }
+
+  :focus-visible { outline: 3px solid rgba(255,255,255,.85); outline-offset: 2px; }
+  [hidden] { display: none !important; }
+
+  @media (prefers-reduced-motion: reduce) { .card.shake { animation: none; } }
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .card { background: rgba(18, 28, 18, .72); }
+  }
+</style>
+</head>
+<body>
+<main class="card" id="card">
+
+  <section id="loadingView" aria-live="polite">Жүктөлүүдө…</section>
+
+  <!-- Login -->
+  <section id="loginView" hidden>
+    <h1>Кирүү</h1>
+    <p class="sub">Кайра кош келиңиз, аккаунтуңузга кириңиз</p>
+    <div class="error" id="loginError" role="alert" hidden></div>
+    <form id="loginForm" novalidate>
+      <div class="field">
+        <input type="text" id="loginUsername" placeholder="Колдонуучунун аты" aria-label="Колдонуучунун аты" autocomplete="username" autocapitalize="none" spellcheck="false">
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg></span>
+      </div>
+      <div class="field">
+        <input type="password" id="loginPassword" placeholder="Сырсөз" aria-label="Сырсөз" autocomplete="current-password">
+        <button type="button" class="icon-btn" data-target="loginPassword" aria-label="Сырсөздү көрсөтүү"></button>
+      </div>
+      <label class="remember"><input type="checkbox" id="remember" checked> Мени эстеп кал</label>
+      <button class="btn" type="submit">Кирүү</button>
+    </form>
+    <p class="switch">Аккаунтуңуз жокпу? <button type="button" data-go="register">Катталуу</button></p>
+  </section>
+
+  <!-- Register -->
+  <section id="registerView" hidden>
+    <h1>Катталуу</h1>
+    <p class="sub">Жаңы аккаунт түзүп, оюнду баштаңыз</p>
+    <div class="error" id="registerError" role="alert" hidden></div>
+    <form id="registerForm" novalidate>
+      <div class="field">
+        <input type="text" id="regUsername" placeholder="Колдонуучунун аты (3–50 белги)" aria-label="Колдонуучунун аты" autocomplete="username" autocapitalize="none" spellcheck="false">
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg></span>
+      </div>
+      <div class="field">
+        <input type="password" id="regPassword" placeholder="Сырсөз (кеминде 8 белги)" aria-label="Сырсөз" autocomplete="new-password">
+        <button type="button" class="icon-btn" data-target="regPassword" aria-label="Сырсөздү көрсөтүү"></button>
+      </div>
+      <div class="field">
+        <input type="password" id="regPassword2" placeholder="Сырсөздү кайталаңыз" aria-label="Сырсөздү кайталаңыз" autocomplete="new-password">
+        <button type="button" class="icon-btn" data-target="regPassword2" aria-label="Сырсөздү көрсөтүү"></button>
+      </div>
+      <button class="btn" type="submit" style="margin-top:8px">Катталуу</button>
+    </form>
+    <p class="switch">Аккаунтуңуз барбы? <button type="button" data-go="login">Кирүү</button></p>
+  </section>
+
+  <!-- Logged in -->
+  <section id="welcomeView" hidden>
+    <h1 id="welcomeTitle">Салам!</h1>
+    <p class="sub">Сиз системага кирдиңиз.</p>
+    <a class="btn" href="/" id="playLink">Оюнга өтүү</a>
+    <button class="btn ghost" type="button" id="logoutBtn">Чыгуу</button>
+  </section>
+</main>
+
+<script>
+(() => {
+  const API = "/api/auth";
+  const TOKEN_KEY = "kw_token";
+  const PLAY_URL = "/";          // куда вести после входа
+  const AUTO_REDIRECT = false;   // true = сразу перекидывать в игру
+
+  const $ = (id) => document.getElementById(id);
+  const card = $("card");
+  const viewIds = ["loadingView", "loginView", "registerView", "welcomeView"];
+  $("playLink").href = PLAY_URL;
+
+  const EYE = '<svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+  const EYE_OFF = '<svg viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4M6.6 6.6C3.7 8.4 2 12 2 12s3.6 7 10 7c1.6 0 3-.4 4.3-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
+
+  // ---------- storage ("remember me": localStorage vs sessionStorage) ----------
+  const getToken = () => localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY);
+  const clearToken = () => { localStorage.removeItem(TOKEN_KEY); sessionStorage.removeItem(TOKEN_KEY); };
+  function saveToken(token, remember) {
+    clearToken();
+    (remember ? localStorage : sessionStorage).setItem(TOKEN_KEY, token);
+  }
+
+  // ---------- UI helpers ----------
+  function showView(name) {
+    viewIds.forEach((id) => ($(id).hidden = id !== name + "View"));
+  }
+  function goTo(name) {
+    clearErrors();
+    showView(name);
+    $(name === "login" ? "loginUsername" : "regUsername").focus();
+  }
+  function showError(box, message, invalid = []) {
+    box.textContent = message;
+    box.hidden = false;
+    document.querySelectorAll("input").forEach((i) => i.removeAttribute("aria-invalid"));
+    invalid.forEach((i) => i.setAttribute("aria-invalid", "true"));
+    card.classList.remove("shake");
+    void card.offsetWidth;
+    card.classList.add("shake");
+  }
+  function clearErrors() {
+    ["loginError", "registerError"].forEach((id) => { $(id).hidden = true; $(id).textContent = ""; });
+    document.querySelectorAll("input").forEach((i) => i.removeAttribute("aria-invalid"));
+  }
+  function setBusy(form, busy) {
+    const btn = form.querySelector("button[type=submit]");
+    btn.disabled = busy;
+    if (busy) { btn.dataset.label = btn.textContent; btn.textContent = "Күтө туруңуз…"; }
+    else if (btn.dataset.label) btn.textContent = btn.dataset.label;
+  }
+  function showWelcome(user) {
+    $("welcomeTitle").textContent = `Салам, ${user.username}!`;
+    showView("welcome");
+  }
+
+  // ---------- API ----------
+  const MESSAGES = {
+    "Username already exists": "Бул ат бош эмес. Башка ат тандаңыз.",
+    "Incorrect username or password": "Ат же сырсөз туура эмес.",
+    "Invalid or expired token": "Сессия бүттү. Кайра кириңиз.",
+    "User not found": "Колдонуучу табылган жок.",
+  };
+  function extractMessage(status, data) {
+    const detail = data && data.detail;
+    if (typeof detail === "string") return MESSAGES[detail] || detail;
+    if (Array.isArray(detail) && detail.length) {
+      const loc = detail[0].loc || [];
+      const field = loc[loc.length - 1];
+      if (field === "username") return "Колдонуучунун аты 3 жана 50 белгинин ортосунда болушу керек.";
+      if (field === "password") return "Сырсөз 8 жана 128 белгинин ортосунда болушу керек.";
+    }
+    return `Ката кетти (${status}). Кайра аракет кылыңыз.`;
+  }
+  async function request(path, options = {}) {
+    let res;
+    try { res = await fetch(API + path, options); }
+    catch { throw new Error("Серверге туташуу мүмкүн болгон жок."); }
+    let data = null;
+    try { data = await res.json(); } catch {}
+    if (!res.ok) {
+      const err = new Error(extractMessage(res.status, data));
+      err.status = res.status;
+      throw err;
+    }
+    return data;
+  }
+  // /login принимает OAuth2PasswordRequestForm → form-urlencoded
+  const login = (username, password) => request("/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ username, password }),
+  });
+  const register = (username, password) => request("/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, password }),
+  });
+  const me = (token) => request("/me", { headers: { Authorization: `Bearer ${token}` } });
+
+  // ---------- Flows ----------
+  async function finishLogin(username, password, remember) {
+    const { access_token } = await login(username, password);
+    saveToken(access_token, remember);
+    const user = await me(access_token);
+    if (AUTO_REDIRECT) location.href = PLAY_URL;
+    else showWelcome(user);
+  }
+
+  $("loginForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    clearErrors();
+    const u = $("loginUsername"), p = $("loginPassword"), box = $("loginError");
+    if (!u.value.trim() || !p.value)
+      return showError(box, "Атыңызды жана сырсөзүңүздү жазыңыз.", [!u.value.trim() ? u : p]);
+    setBusy(e.target, true);
+    try { await finishLogin(u.value.trim(), p.value, $("remember").checked); }
+    catch (err) { showError(box, err.message, [u, p]); }
+    finally { setBusy(e.target, false); }
+  });
+
+  $("registerForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    clearErrors();
+    const u = $("regUsername"), p = $("regPassword"), p2 = $("regPassword2"), box = $("registerError");
+    const username = u.value.trim();
+    if (username.length < 3 || username.length > 50)
+      return showError(box, "Колдонуучунун аты 3 жана 50 белгинин ортосунда болушу керек.", [u]);
+    if (p.value.length < 8)
+      return showError(box, "Сырсөз кеминде 8 белгиден турушу керек.", [p]);
+    if (p.value !== p2.value)
+      return showError(box, "Сырсөздөр дал келген жок.", [p, p2]);
+    setBusy(e.target, true);
+    try {
+      await register(username, p.value);
+      await finishLogin(username, p.value, true);
+    } catch (err) {
+      showError(box, err.message, err.status === 400 ? [u] : []);
+    } finally { setBusy(e.target, false); }
+  });
+
+  $("logoutBtn").addEventListener("click", () => {
+    clearToken();
+    $("loginForm").reset();
+    goTo("login");
+  });
+
+  document.querySelectorAll("[data-go]").forEach((b) =>
+    b.addEventListener("click", () => goTo(b.dataset.go)));
+
+  document.querySelectorAll(".icon-btn").forEach((btn) => {
+    btn.innerHTML = EYE;
+    btn.addEventListener("click", () => {
+      const input = $(btn.dataset.target);
+      const show = input.type === "password";
+      input.type = show ? "text" : "password";
+      btn.innerHTML = show ? EYE_OFF : EYE;
+      btn.setAttribute("aria-label", show ? "Сырсөздү жашыруу" : "Сырсөздү көрсөтүү");
+    });
+  });
+
+  // ---------- Init: restore session ----------
+  (async function init() {
+    const token = getToken();
+    if (!token) return goTo("login");
+    try {
+      showWelcome(await me(token));
+    } catch (err) {
+      if (err.status === 401) clearToken();
+      goTo("login");
+      if (err.status !== 401) showError($("loginError"), err.message);
+    }
+  })();
+})();
+</script>
+</body>
+</html>

@@ -11,6 +11,10 @@ from backend.game_logic import validate_word
 from backend.game_sessions import get_game_state, start_game, submit_guess
 from backend.auth import router as auth_router
 
+from fastapi import Body, Depends, FastAPI, HTTPException, Response
+from backend.auth import router as auth_router, get_optional_user
+from backend.models import User
+
 app = FastAPI(title="Kyrgyzcha Wordle API")
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
@@ -91,6 +95,24 @@ def make_guess(request: GuessRequest):
     return result
 
 
-
+@app.get("/auth", include_in_schema=False)
+def auth_page():
+    return FileResponse(FRONTEND_DIR / "auth.html")
 
 app.include_router(auth_router)
+
+
+@app.post("/api/game/start")
+def create_game(
+    request: StartGameRequest = Body(default=StartGameRequest()),
+    user: Optional[User] = Depends(get_optional_user),
+):
+    result = start_game(
+        mode=request.mode,
+        category=request.category,
+        difficulty=request.difficulty,
+        user_id=user.id if user else None,
+    )
+    if "error" in result:
+        raise HTTPException(status_code=404, detail=result["error"])
+    return result
