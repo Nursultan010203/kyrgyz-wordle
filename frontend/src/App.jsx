@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import "./App.css";
 import { useAuth } from "./AuthContext.jsx";
 import AuthModal from "./AuthModal.jsx";
+import ProfileModal from "./ProfileModal.jsx";
 
 const ROWS = 6;
 const COLS = 5;
@@ -40,6 +41,7 @@ export default function App() {
   const userKey = user ? String(user.id) : "guest";
 
   const [authOpen, setAuthOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
   const [mode, setMode] = useState(() => localStorage.getItem("kw_mode") || "daily");
   const [gameId, setGameId] = useState(null);
   const [status, setStatus] = useState("in_progress");
@@ -143,13 +145,13 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (e) => {
-      if (authOpen) return; // пока открыто окно входа, клавиши не идут в игру
+      if (authOpen || profileOpen) return; // пока открыто окно, клавиши не идут в игру
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       handleKey(e.key);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleKey, authOpen]);
+  }, [handleKey, authOpen, profileOpen]);
 
   const switchMode = (nextMode) => {
     localStorage.setItem("kw_mode", nextMode);
@@ -162,7 +164,9 @@ export default function App() {
         <div className="userbar">
           {user ? (
             <>
-              <span className="hello">Салам, {user.username}</span>
+              <button className="profile-btn" onClick={() => setProfileOpen(true)}>
+                👤 {user.username}
+              </button>
               <button onClick={logout}>Чыгуу</button>
             </>
           ) : (
@@ -240,6 +244,9 @@ export default function App() {
       </div>
 
       {authOpen && <AuthModal onClose={() => setAuthOpen(false)} />}
+      {profileOpen && user && (
+        <ProfileModal token={token} onClose={() => setProfileOpen(false)} />
+      )}
     </div>
   );
 }

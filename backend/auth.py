@@ -1,19 +1,19 @@
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 
 from backend.database import SessionLocal
 from backend.models import User
-from backend.schemas import UserCreate, UserResponse
-from backend.security import hash_password
+from backend.schemas import TokenResponse, UserCreate, UserResponse
+from backend.security import (
+    create_access_token,
+    decode_access_token,
+    hash_password,
+    verify_password,
+)
 
-from backend.schemas import UserLogin, TokenResponse
-from backend.security import verify_password, create_access_token
-
-from fastapi.security import OAuth2PasswordBearer
-from backend.security import decode_access_token
-
-from fastapi.security import OAuth2PasswordRequestForm
 router = APIRouter(
     prefix="/api/auth",
     tags=["Authentication"]
@@ -59,8 +59,6 @@ def register_user(
     return new_user
 
 
-
-
 @router.post("/login", response_model=TokenResponse)
 def login_user(
     form_data: OAuth2PasswordRequestForm = Depends(),
@@ -89,9 +87,14 @@ def login_user(
     }
 
 
-
 oauth2_scheme = OAuth2PasswordBearer(
     tokenUrl="/api/auth/login"
+)
+
+# Вариант без ошибки 401: если токена нет, вернёт None (для гостей)
+oauth2_scheme_optional = OAuth2PasswordBearer(
+    tokenUrl="/api/auth/login",
+    auto_error=False
 )
 
 
@@ -129,30 +132,28 @@ def get_current_user(
     return user
 
 
+def get_optional_user(
+    token: Optional[str] = Depends(oauth2_scheme_optional),
+    db: Session = Depends(get_db)
+):
+    """Текущий пользователь или None, если это гость / токен недействителен."""
+    if not token:
+        return None
+
+    payload = decode_access_token(token)
+    if payload is None:
+        return None
+
+    try:
+        user_id = int(payload.get("sub"))
+    except (TypeError, ValueError):
+        return None
+
+    return db.query(User).filter(User.id == user_id).first()
+
+
 @router.get("/me", response_model=UserResponse)
 def read_current_user(
     current_user: User = Depends(get_current_user)
 ):
     return current_user
-
-from typing import Optional
-
-oauth2_scheme_optional = OAuth2PasswordBearer(
-    tokenUrl="/api/auth/login", auto_error=False
-)
-
-
-def get_optional_user(
-    token: Optional[str] = Depends(oauth2_scheme_optional),
-    db: Session = Depends(get_db),
-):
-    if not token:
-        return None
-    payload = decode_access_token(token)
-    if payload is None:
-        return None
-    try:
-        user_id = int(payload.get("sub"))
-    except (TypeError, ValueError):
-        return None
-    return db.query(User).filter(User.id == user_id).first()

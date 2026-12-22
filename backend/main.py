@@ -1,19 +1,18 @@
 from pathlib import Path
 from typing import Literal, Optional
 
-from fastapi import Body, FastAPI, HTTPException, Response
+from fastapi import Body, Depends, FastAPI, HTTPException, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from backend.auth import get_optional_user
+from backend.auth import router as auth_router
 from backend.daily_word import get_today_date
 from backend.game_logic import validate_word
 from backend.game_sessions import get_game_state, start_game, submit_guess
-from backend.auth import router as auth_router
-
-from fastapi import Body, Depends, FastAPI, HTTPException, Response
-from backend.auth import router as auth_router, get_optional_user
 from backend.models import User
+from backend.player import router as profile_router
 
 app = FastAPI(title="Kyrgyzcha Wordle API")
 
@@ -67,11 +66,15 @@ def validate_guess(request: WordValidationRequest):
 
 
 @app.post("/api/game/start")
-def create_game(request: StartGameRequest = Body(default=StartGameRequest())):
+def create_game(
+    request: StartGameRequest = Body(default=StartGameRequest()),
+    user: Optional[User] = Depends(get_optional_user),
+):
     result = start_game(
         mode=request.mode,
         category=request.category,
         difficulty=request.difficulty,
+        user_id=user.id if user else None,
     )
     if "error" in result:
         raise HTTPException(status_code=404, detail=result["error"])
@@ -95,24 +98,5 @@ def make_guess(request: GuessRequest):
     return result
 
 
-@app.get("/auth", include_in_schema=False)
-def auth_page():
-    return FileResponse(FRONTEND_DIR / "auth.html")
-
 app.include_router(auth_router)
-
-
-@app.post("/api/game/start")
-def create_game(
-    request: StartGameRequest = Body(default=StartGameRequest()),
-    user: Optional[User] = Depends(get_optional_user),
-):
-    result = start_game(
-        mode=request.mode,
-        category=request.category,
-        difficulty=request.difficulty,
-        user_id=user.id if user else None,
-    )
-    if "error" in result:
-        raise HTTPException(status_code=404, detail=result["error"])
-    return result
+app.include_router(profile_router)
