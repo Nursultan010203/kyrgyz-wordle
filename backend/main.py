@@ -13,6 +13,7 @@ from backend.game_logic import validate_word
 from backend.game_sessions import get_game_state, start_game, submit_guess
 from backend.models import User
 from backend.player import router as profile_router
+from backend.leaderboard import router as leaderboard_router
 
 app = FastAPI(title="Kyrgyzcha Wordle API")
 
@@ -25,6 +26,7 @@ class StartGameRequest(BaseModel):
     mode: Literal["daily", "random"] = "daily"
     category: Optional[str] = None
     difficulty: Optional[str] = None
+    force_new: bool = False
 
 
 class GuessRequest(BaseModel):
@@ -75,6 +77,7 @@ def create_game(
         category=request.category,
         difficulty=request.difficulty,
         user_id=user.id if user else None,
+        force_new=request.force_new,
     )
     if "error" in result:
         raise HTTPException(status_code=404, detail=result["error"])
@@ -100,3 +103,4 @@ def make_guess(request: GuessRequest):
 
 app.include_router(auth_router)
 app.include_router(profile_router)
+app.include_router(leaderboard_router)

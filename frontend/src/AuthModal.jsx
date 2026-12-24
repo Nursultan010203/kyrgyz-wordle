@@ -1,13 +1,26 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useAuth } from "./AuthContext.jsx";
 import "./AuthModal.css";
 
-const UserIcon = () => (
-  <svg viewBox="0 0 24 24" aria-hidden="true">
-    <circle cx="12" cy="8" r="4" />
-    <path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7" />
-  </svg>
-);
+const MIN_PASSWORD = 8;
+const SUCCESS_MS = 1500; // плитки успевают позеленеть до закрытия окна
+
+// Оба слова из 5 букв, поэтому заголовок — настоящий ряд Wordle
+const VIEWS = {
+  login: {
+    word: "КИРҮҮ",
+    colors: ["correct", "absent", "present", "absent", "correct"],
+    tagline: "Бүгүнкү сөз сизди күтүп турат.",
+    submit: "Кирүү",
+  },
+  register: {
+    word: "КОШУЛ",
+    colors: ["present", "correct", "absent", "correct", "present"],
+    tagline: "Упай топтоп, серияңызды сактап, рейтингге чыгыңыз.",
+    submit: "Аккаунт түзүү",
+  },
+};
+
 const EyeIcon = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true">
     <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" />
@@ -22,170 +35,269 @@ const EyeOffIcon = () => (
   </svg>
 );
 
-function PasswordField({ value, onChange, placeholder, label, autoComplete, invalid }) {
-  const [shown, setShown] = useState(false);
+/** Ряд плиток: цвета слова → серый при ошибке → зелёный при успехе */
+function WordRow({ word, colors, phase, attempt }) {
+  return (
+    <div className={phase === "error" ? "row shake" : "row"} key={`shake-${attempt}`} aria-hidden="true">
+      {[...word].map((letter, i) => {
+        const color = { error: "absent", success: "correct" }[phase] || colors[i];
+        return (
+          <span
+            className={`tile ${color}${phase === "busy" ? " wave" : ""}`}
+            style={{ "--i": i }}
+            key={`${word}-${phase === "success"}-${i}`}
+          >
+            {letter}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+function Field({ label, error, inputRef, children, ...input }) {
+  const id = useId();
   return (
     <div className="auth-field">
-      <input
-        type={shown ? "text" : "password"}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder}
-        aria-label={label}
-        aria-invalid={invalid || undefined}
-        autoComplete={autoComplete}
-      />
+      <label htmlFor={id}>{label}</label>
+      <div className="auth-input">
+        <input
+          id={id}
+          ref={inputRef}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? `${id}-error` : undefined}
+          {...input}
+        />
+        {children}
+      </div>
+      {error && (
+        <p className="auth-field-error" id={`${id}-error`}>
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function PasswordField(props) {
+  const [shown, setShown] = useState(false);
+  return (
+    <Field {...props} type={shown ? "text" : "password"}>
       <button
         type="button"
-        className="auth-icon-btn"
+        className="auth-eye"
         onClick={() => setShown((s) => !s)}
         aria-label={shown ? "Сырсөздү жашыруу" : "Сырсөздү көрсөтүү"}
       >
         {shown ? <EyeOffIcon /> : <EyeIcon />}
       </button>
+    </Field>
+  );
+}
+
+/** Надёжность пароля пятью плитками: жёлтые — коротко, зелёные — подходит */
+function PasswordMeter({ password }) {
+  const missing = MIN_PASSWORD - password.length;
+  const strong = password.length >= 12 && /\d/.test(password) && /\D/.test(password);
+  const filled = !password ? 0 : missing > 0 ? Math.ceil((password.length / MIN_PASSWORD) * 3) : strong ? 5 : 4;
+  const color = missing > 0 ? "present" : "correct";
+  return (
+    <div className="auth-meter">
+      <div aria-hidden="true">
+        {[0, 1, 2, 3, 4].map((i) => (
+          <i className={i < filled ? color : ""} key={i} />
+        ))}
+      </div>
+      <span role="status">
+        {!password
+          ? `Кеминде ${MIN_PASSWORD} белги`
+          : missing > 0
+            ? `Дагы ${missing} белги`
+            : strong
+              ? "Күчтүү сырсөз"
+              : "Жарайт"}
+      </span>
     </div>
   );
 }
 
-export default function AuthModal({ onClose }) {
+function validate(view, { name, password, password2 }) {
+  if (view === "login") {
+    if (!name) return ["username", "Атыңызды жазыңыз."];
+    if (!password) return ["password", "Сырсөзүңүздү жазыңыз."];
+    return null;
+  }
+  if (name.length < 3 || name.length > 50)
+    return ["username", "Ат 3 жана 50 белгинин ортосунда болушу керек."];
+  if (password.length < MIN_PASSWORD)
+    return ["password", `Сырсөз кеминде ${MIN_PASSWORD} белгиден турушу керек.`];
+  if (password !== password2) return ["password2", "Сырсөздөр дал келген жок."];
+  return null;
+}
+
+export default function AuthModal({ onClose, expired = false }) {
   const { login, register } = useAuth();
-  const [view, setView] = useState("login"); // "login" | "register"
+  const [view, setView] = useState("login");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [password2, setPassword2] = useState("");
   const [remember, setRemember] = useState(true);
-  const [error, setError] = useState("");
-  const [invalid, setInvalid] = useState([]);
-  const [busy, setBusy] = useState(false);
-  const [shakeKey, setShakeKey] = useState(0);
-  const userRef = useRef(null);
+  const [phase, setPhase] = useState("idle"); // idle | busy | error | success
+  const [error, setError] = useState({}); // { field, text }; без field — общая ошибка
+  const [attempt, setAttempt] = useState(0);
+  const dialogRef = useRef(null);
+  const usernameRef = useRef(null);
+  const passwordRef = useRef(null);
+  const password2Ref = useRef(null);
+  const { word, colors, tagline, submit } = VIEWS[view];
+  const locked = phase === "busy" || phase === "success";
 
   useEffect(() => {
-    userRef.current?.focus();
-  }, [view]);
+    const dialog = dialogRef.current;
+    dialog.showModal();
+    usernameRef.current.focus(); // иначе фокус достаётся кнопке «Жабуу»
+    return () => dialog.close();
+  }, []);
 
   useEffect(() => {
-    const onKey = (e) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+    if (phase !== "success") return;
+    const timer = setTimeout(onClose, SUCCESS_MS);
+    return () => clearTimeout(timer);
+  }, [phase, onClose]);
 
-  const fail = (message, fields = []) => {
-    setError(message);
-    setInvalid(fields);
-    setShakeKey((k) => k + 1);
+  const clearError = () => {
+    setError({});
+    setPhase("idle");
+  };
+
+  const edit = (setter) => (e) => {
+    setter(e.target.value);
+    if (phase === "error") clearError();
+  };
+
+  const fail = (field, text) => {
+    setError({ field, text });
+    setPhase("error");
+    setAttempt((n) => n + 1);
+    const refs = { username: usernameRef, password: passwordRef, password2: password2Ref };
+    refs[field]?.current.focus();
   };
 
   const switchView = (next) => {
+    if (next === view) return;
     setView(next);
-    setError("");
-    setInvalid([]);
+    clearError();
     setPassword("");
     setPassword2("");
   };
 
   const onSubmit = async (e) => {
     e.preventDefault();
-    setError("");
-    setInvalid([]);
+    if (locked) return;
     const name = username.trim();
+    const problem = validate(view, { name, password, password2 });
+    if (problem) return fail(...problem);
 
-    if (view === "login") {
-      if (!name || !password)
-        return fail("Атыңызды жана сырсөзүңүздү жазыңыз.", [!name ? "username" : "password"]);
-    } else {
-      if (name.length < 3 || name.length > 50)
-        return fail("Колдонуучунун аты 3 жана 50 белгинин ортосунда болушу керек.", ["username"]);
-      if (password.length < 8)
-        return fail("Сырсөз кеминде 8 белгиден турушу керек.", ["password"]);
-      if (password !== password2)
-        return fail("Сырсөздөр дал келген жок.", ["password", "password2"]);
-    }
-
-    setBusy(true);
+    setError({});
+    setPhase("busy");
     try {
       if (view === "login") await login(name, password, remember);
       else await register(name, password);
-      onClose();
+      setPhase("success");
     } catch (err) {
-      fail(err.message, err.status === 400 ? ["username"] : view === "login" ? ["username", "password"] : []);
-    } finally {
-      setBusy(false);
+      fail(err.status === 400 ? "username" : null, err.message);
     }
   };
 
-  const isLogin = view === "login";
+  const errorFor = (field) => (error.field === field ? error.text : undefined);
 
   return (
-    <div
-      className="auth-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="auth-title"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+    <dialog
+      ref={dialogRef}
+      className="auth"
+      aria-label={view === "login" ? "Кирүү" : "Катталуу"}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
       }}
     >
-      <button className="auth-close" onClick={onClose} aria-label="Жабуу">
-        ✕
-      </button>
-
-      <div className="auth-card" key={shakeKey} data-shake={shakeKey > 0 ? "" : undefined}>
-        <h2 id="auth-title">{isLogin ? "Кирүү" : "Катталуу"}</h2>
-        <p className="auth-sub">
-          {isLogin
-            ? "Кайра кош келиңиз, аккаунтуңузга кириңиз"
-            : "Жаңы аккаунт түзүп, оюнду баштаңыз"}
+      <div className="auth-scene">
+        <WordRow word={word} colors={colors} phase={phase} attempt={attempt} />
+        <p role="status">
+          {phase === "success" ? `Кош келиңиз, ${username.trim()}!` : tagline}
         </p>
+      </div>
 
-        {error && (
-          <div className="auth-error" role="alert">
-            {error}
-          </div>
-        )}
+      <div className="auth-panel">
+        <button className="icon-btn auth-close" onClick={onClose} aria-label="Жабуу">
+          ✕
+        </button>
 
         <form onSubmit={onSubmit} noValidate>
-          <div className="auth-field">
-            <input
-              ref={userRef}
-              type="text"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder={isLogin ? "Колдонуучунун аты" : "Колдонуучунун аты (3–50 белги)"}
-              aria-label="Колдонуучунун аты"
-              aria-invalid={invalid.includes("username") || undefined}
-              autoComplete="username"
-              autoCapitalize="none"
-              spellCheck={false}
-            />
-            <span className="auth-icon" aria-hidden="true">
-              <UserIcon />
-            </span>
+          <div className="modes">
+            <button
+              type="button"
+              aria-pressed={view === "login"}
+              disabled={locked}
+              onClick={() => switchView("login")}
+            >
+              Кирүү
+            </button>
+            <button
+              type="button"
+              aria-pressed={view === "register"}
+              disabled={locked}
+              onClick={() => switchView("register")}
+            >
+              Катталуу
+            </button>
           </div>
 
-          <PasswordField
-            value={password}
-            onChange={setPassword}
-            placeholder={isLogin ? "Сырсөз" : "Сырсөз (кеминде 8 белги)"}
-            label="Сырсөз"
-            autoComplete={isLogin ? "current-password" : "new-password"}
-            invalid={invalid.includes("password")}
-          />
-
-          {!isLogin && (
-            <PasswordField
-              value={password2}
-              onChange={setPassword2}
-              placeholder="Сырсөздү кайталаңыз"
-              label="Сырсөздү кайталаңыз"
-              autoComplete="new-password"
-              invalid={invalid.includes("password2")}
-            />
+          {expired && phase === "idle" && (
+            <p className="auth-note">Сессия бүттү. Кайра кириңиз.</p>
+          )}
+          {error.text && !error.field && (
+            <p className="auth-note is-error" role="alert">
+              {error.text}
+            </p>
           )}
 
-          {isLogin && (
+          <Field
+            label="Колдонуучунун аты"
+            inputRef={usernameRef}
+            value={username}
+            onChange={edit(setUsername)}
+            error={errorFor("username")}
+            readOnly={locked}
+            autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
+          />
+          <PasswordField
+            key={view}
+            label="Сырсөз"
+            inputRef={passwordRef}
+            value={password}
+            onChange={edit(setPassword)}
+            error={errorFor("password")}
+            readOnly={locked}
+            autoComplete={view === "login" ? "current-password" : "new-password"}
+          />
+
+          {view === "register" ? (
+            <>
+              <PasswordMeter password={password} />
+              <PasswordField
+                label="Сырсөздү кайталаңыз"
+                inputRef={password2Ref}
+                value={password2}
+                onChange={edit(setPassword2)}
+                error={errorFor("password2")}
+                readOnly={locked}
+                autoComplete="new-password"
+              />
+            </>
+          ) : (
             <label className="auth-remember">
               <input
                 type="checkbox"
@@ -196,18 +308,14 @@ export default function AuthModal({ onClose }) {
             </label>
           )}
 
-          <button className="auth-btn" type="submit" disabled={busy}>
-            {busy ? "Күтө туруңуз…" : isLogin ? "Кирүү" : "Катталуу"}
+          <button className="auth-submit" type="submit" disabled={locked}>
+            {phase === "busy" ? "Күтө туруңуз…" : submit}
+          </button>
+          <button type="button" className="auth-guest" disabled={locked} onClick={onClose}>
+            Аккаунтсуз ойноо
           </button>
         </form>
-
-        <p className="auth-switch">
-          {isLogin ? "Аккаунтуңуз жокпу? " : "Аккаунтуңуз барбы? "}
-          <button type="button" onClick={() => switchView(isLogin ? "register" : "login")}>
-            {isLogin ? "Катталуу" : "Кирүү"}
-          </button>
-        </p>
       </div>
-    </div>
+    </dialog>
   );
 }

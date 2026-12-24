@@ -1,6 +1,10 @@
 from backend.database import SessionLocal
 from backend.models import Word
 
+# Убраны из игры: не загадываются и не принимаются. Из таблицы words их
+# не удаляем, потому что на них ссылаются сыгранные партии.
+RETIRED_WORDS = {"ТООЛО"}
+
 
 def check_word(secret_word, guessed_word):
     secret_word = secret_word.upper()
@@ -35,7 +39,7 @@ def check_word(secret_word, guessed_word):
 def validate_word(word) -> bool:
     word = word.upper().strip()
 
-    if len(word) != 5:
+    if len(word) != 5 or word in RETIRED_WORDS:
         return False
 
     db = SessionLocal()

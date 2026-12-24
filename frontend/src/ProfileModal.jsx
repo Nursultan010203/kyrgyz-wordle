@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { api } from "./api.js";
+import Modal from "./Modal.jsx";
 import "./ProfileModal.css";
 
 const ATTEMPT_KEYS = ["1", "2", "3", "4", "5", "6"];
@@ -9,67 +11,30 @@ function formatDate(iso) {
   return `${d}.${m}.${y}`;
 }
 
-export default function ProfileModal({ token, onClose }) {
+export default function ProfileModal({ token, onClose, onExpired }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    let cancelled = false;
-    async function load() {
-      try {
-        const res = await fetch("/api/profile", {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        const body = await res.json().catch(() => null);
-        if (!res.ok) {
-          throw new Error(
-            res.status === 401
-              ? "Сессия бүттү. Кайра кириңиз."
-              : (body && typeof body.detail === "string" && body.detail) ||
-                  "Профилди жүктөө мүмкүн болгон жок."
-          );
-        }
-        if (!cancelled) setData(body);
-      } catch (err) {
-        if (!cancelled)
-          setError(err.message || "Серверге туташуу мүмкүн болгон жок.");
-      }
-    }
-    load();
-    return () => {
-      cancelled = true;
-    };
-  }, [token]);
-
-  useEffect(() => {
-    const onKey = (e) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+    const abort = new AbortController();
+    api("/profile", { token, signal: abort.signal })
+      .then(setData)
+      .catch((err) => {
+        if (abort.signal.aborted) return;
+        if (err.status === 401) onExpired();
+        else setError(err.message);
+      });
+    return () => abort.abort();
+  }, [token, onExpired]);
 
   const maxCount = data
     ? Math.max(1, ...ATTEMPT_KEYS.map((k) => data.distribution[k] || 0))
     : 1;
 
   return (
-    <div
-      className="pf-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="pf-title"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div className="pf-card">
-        <button className="pf-close" onClick={onClose} aria-label="Жабуу">
-          ✕
-        </button>
-
-        {error && <div className="pf-error" role="alert">{error}</div>}
-        {!data && !error && <p className="pf-muted">Жүктөлүүдө…</p>}
+    <Modal title="Профиль" onClose={onClose}>
+        {error && <div className="modal-state" role="alert">{error}</div>}
+        {!data && !error && <div className="modal-state">Жүктөлүүдө…</div>}
 
         {data && (
           <>
@@ -78,12 +43,23 @@ export default function ProfileModal({ token, onClose }) {
                 {data.username.charAt(0).toUpperCase()}
               </div>
               <div>
-                <h2 id="pf-title">{data.username}</h2>
+                <strong className="pf-name">{data.username}</strong>
                 {data.member_since && (
-                  <p className="pf-muted">
+                  <p className="muted">
                     Катталган күнү: {formatDate(data.member_since)}
                   </p>
                 )}
+              </div>
+            </div>
+
+            <div className="pf-score">
+              <div>
+                <strong>{data.score}</strong>
+                <span>Жалпы упай</span>
+              </div>
+              <div>
+                <strong>{data.week_score}</strong>
+                <span>Бул аптада</span>
               </div>
             </div>
 
@@ -128,7 +104,7 @@ export default function ProfileModal({ token, onClose }) {
 
             <h3>Акыркы оюндар</h3>
             {data.recent.length === 0 ? (
-              <p className="pf-muted">
+              <p className="muted">
                 Азырынча бүткөн оюн жок. Биринчи оюнду ойноңуз!
               </p>
             ) : (
@@ -139,6 +115,7 @@ export default function ProfileModal({ token, onClose }) {
                     <span className={"pf-badge " + g.status}>
                       {g.status === "won" ? `Жеңиш · ${g.attempts}/6` : "Жеңилүү"}
                     </span>
+                    <span className="pf-points">+{g.points}</span>
                     <span className="pf-date">{formatDate(g.date)}</span>
                   </li>
                 ))}
@@ -146,7 +123,6 @@ export default function ProfileModal({ token, onClose }) {
             )}
           </>
         )}
-      </div>
-    </div>
+    </Modal>
   );
 }

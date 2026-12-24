@@ -1,0 +1,377 @@
+<!doctype html>
+<meta charset="utf-8" />
+<canvas id="c" width="960" height="720"></canvas>
+<script type="module">
+const W = 960, H = 720, FPS = 30;
+const canvas = document.getElementById("c");
+const g = canvas.getContext("2d", { alpha: false });
+const COLOR = { correct: "#468441", present: "#a38419", absent: "#2b3133", key: "#6d777a", text: "#f6f7f4", panel: "#182022" };
+
+const image = (src) => new Promise((ok, no) => {
+  const i = new Image();
+  i.onload = () => ok(i);
+  i.onerror = () => no(new Error(src));
+  i.src = src;
+});
+const [photo, ornament, band] = await Promise.all(["/background.jpg", "/ornament.svg", "/ornament-band.svg"].map(image));
+
+/* ---------- Сценарий ---------- */
+const CAPTIONS = [
+  [4, 9, "5 тамгалуу жашыруун сөздү\n6 аракетте табыңыз."],
+  [9, 13.8, "Сөздү жазып, ↵ баскычын басыңыз."],
+  [13.8, 18.3, "Сары: тамга сөздө бар,\nбирок башка орунда."],
+  [18.3, 22.4, "Боз: бул тамгалар сөздө жок."],
+  [22.4, 26.5, "Дагы бир сөз жазыңыз."],
+  [26.5, 31, "Жашыл: тамга сөздө бар\nжана өз ордунда."],
+  [31, 34.8, "Түстөргө карап, сөздү табыңыз."],
+  [34.8, 38.4, "Азамат! Сөз 3 аракетте табылды."],
+  [38.4, 44, "Канчалык аз аракет кетсе,\nошончолук көп упай аласыз."],
+  [44, 52.2, "Күн сайын катары менен тапсаңыз,\nкошумча упай берилет."],
+  [52.2, 66.4, "Оюндун эки режими бар."],
+];
+/* Время в сценах условное. Здесь — [озвучка, с, по, сколько секунд показывать]:
+   если голос длиннее сцены, картинка замирает, пока он договорит. */
+const SEGMENTS = [
+  ["title", 0, 4, 5.4],
+  ["board", 4, 9, 5.8],
+  ["type", 9, 13.8, 4.8],
+  ["yellow", 13.8, 18.3, 5.4],
+  ["grey", 18.3, 22.4, 4.1],
+  ["again", 22.4, 26.5, 4.1],
+  ["green", 26.5, 31, 5.3],
+  ["guess", 31, 34.8, 3.8],
+  ["win", 34.8, 38.4, 4.6],
+  ["points", 38.4, 44, 5.6],
+  ["streak", 44, 52.2, 8.2],
+  ["modes", 52.2, 66.4, 14.2],
+  ["end", 66.4, 73.2, 6.8],
+];
+const VOICE_DELAY = 0.3;
+const DURATION = SEGMENTS.reduce((sum, s) => sum + s[3], 0);
+function sceneTime(real) {
+  let left = real;
+  for (const [, from, to, length] of SEGMENTS) {
+    if (left < length) {
+      const hold = to - from - 0.6;
+      return left < hold ? from + left : Math.max(from + hold, to - (length - left));
+    }
+    left -= length;
+  }
+  return SEGMENTS.at(-1)[2];
+}
+// Загадано БАЛЫК; type — начало набора, enter — нажатие ↵
+const GUESSES = [
+  { word: "КИТЕП", result: "paaaa", type: 9.6, enter: 12 },
+  { word: "ЖАРЫК", result: "acacc", type: 22.8, enter: 24.9 },
+  { word: "БАЛЫК", result: "ccccc", type: 31.3, enter: 33.2 },
+];
+const STATUS = { c: "correct", p: "present", a: "absent" };
+// [с, по, ряд, статус, который выделяем]
+const FOCUS = [[14, 18.2, 0, "p"], [18.5, 22.2, 0, "a"], [26.8, 30.8, 1, "c"]];
+
+/* ---------- Помощники ---------- */
+const clamp = (x) => Math.min(1, Math.max(0, x));
+const ease = (x) => 1 - (1 - clamp(x)) ** 3;
+const span = (t, from, to, fade = 0.4) => clamp((t - from) / fade) * clamp((to - t) / fade);
+function box(x, y, w, h, r, fill, stroke, lw = 3) {
+  g.beginPath();
+  g.roundRect(x, y, w, h, r);
+  if (fill) { g.fillStyle = fill; g.fill(); }
+  if (stroke) { g.strokeStyle = stroke; g.lineWidth = lw; g.stroke(); }
+}
+function text(s, x, y, size, { weight = 700, color = COLOR.text, align = "center" } = {}) {
+  g.font = `${weight} ${size}px "Segoe UI", system-ui, sans-serif`;
+  g.fillStyle = color;
+  g.textAlign = align;
+  g.textBaseline = "middle";
+  g.fillText(s, x, y);
+}
+function layer(alpha, draw) {
+  if (alpha <= 0) return;
+  g.save();
+  g.globalAlpha *= alpha;
+  draw();
+  g.restore();
+}
+function tile(x, y, s, letter, status, { scaleY = 1, scale = 1, outline, font = 0.54 } = {}) {
+  g.save();
+  g.translate(x + s / 2, y + s / 2);
+  g.scale(scale, scale * scaleY);
+  box(-s / 2, -s / 2, s, s, s * 0.12,
+    status ? COLOR[status] : "rgba(16,20,22,.72)",
+    outline || (status ? null : letter ? "rgba(255,255,255,.7)" : "rgba(255,255,255,.28)"), outline ? 5 : 3);
+  if (letter) text(letter, 0, s * 0.02, s * font, { weight: 800 });
+  g.restore();
+}
+const tunduk = (cx, cy, size, angle) => {
+  g.save();
+  g.translate(cx, cy);
+  g.rotate(angle);
+  g.drawImage(ornament, 0, 0, 120, 120, -size / 2, -size / 2, size, size);
+  g.restore();
+};
+
+/* ---------- Сцены ---------- */
+// Фон не меняется: рисуем один раз и копируем
+let backdrop;
+function background() {
+  if (backdrop) return g.drawImage(backdrop, 0, 0);
+  const k = Math.max(W / photo.width, H / photo.height);
+  g.drawImage(photo, (W - photo.width * k) / 2, (H - photo.height * k) / 2, photo.width * k, photo.height * k);
+  g.fillStyle = "rgba(10,15,20,.68)";
+  g.fillRect(0, 0, W, H);
+  for (let y = 0; y < H; y += 90) {
+    g.drawImage(band, 0, y, 57, 90);
+    g.drawImage(band, W - 57, y, 57, 90);
+  }
+  backdrop = new OffscreenCanvas(W, H);
+  backdrop.getContext("2d").drawImage(canvas, 0, 0);
+}
+// Подпись сверху: снизу её закрывали бы кнопки плеера
+function caption(t) {
+  for (const [from, to, s] of CAPTIONS) {
+    layer(span(t, from, to, 0.3), () => {
+      const lines = s.split("\n");
+      box(84, 24, W - 168, 126, 18, COLOR.panel);
+      lines.forEach((line, i) => text(line, W / 2, 87 + (i - (lines.length - 1) / 2) * 50, 40));
+    });
+  }
+}
+function board(t) {
+  const s = 74, gap = 9, x0 = (W - 5 * s - 4 * gap) / 2, y0 = 36;
+  const focus = FOCUS.find(([a, b]) => t >= a && t <= b);
+  const dim = focus ? span(t, focus[0], focus[1], 0.35) : 0;
+  for (let r = 0; r < 6; r++) {
+    const guess = GUESSES[r];
+    const y = y0 + r * (s + gap);
+    // номера попыток
+    layer(span(t, 5, 8.8) * clamp((t - 5 - r * 0.35) / 0.3), () => text(String(r + 1), x0 - 40, y + s / 2, 36));
+    for (let c = 0; c < 5; c++) {
+      const typed = guess && t >= guess.type + c * 0.35;
+      const flip = guess ? (t - guess.enter - c * 0.22) / 0.42 : -1;
+      const status = flip >= 0.5 ? STATUS[guess.result[c]] : null;
+      const opt = { scaleY: flip > 0 && flip < 1 ? Math.abs(Math.cos(flip * Math.PI)) : 1 };
+      if (typed && flip < 0) opt.scale = 1 + 0.1 * clamp(1 - (t - guess.type - c * 0.35) / 0.15);
+      let alpha = 1;
+      if (focus) {
+        if (r === focus[2] && guess.result[c] === focus[3]) {
+          opt.scale = 1 + 0.08 * dim;
+          opt.outline = `rgba(255,255,255,${dim})`;
+        } else alpha = 1 - 0.68 * dim;
+      }
+      if (r === 2 && t > 34.8) { // победный прыжок
+        const p = clamp((t - 34.8 - c * 0.1) / 0.5);
+        layer(1, () => { g.translate(0, -9 * Math.sin(p * Math.PI)); tile(x0 + c * (s + gap), y, s, guess.word[c], status, opt); });
+        continue;
+      }
+      layer(alpha, () => tile(x0 + c * (s + gap), y, s, typed ? guess.word[c] : "", status, opt));
+    }
+    // клавиша ↵
+    if (guess) layer(span(t, guess.enter - 0.7, guess.enter + 0.6, 0.2), () => {
+      const down = t > guess.enter - 0.12 && t < guess.enter + 0.15;
+      box(x0 + 5 * (s + gap) + 24, y + 8 + (down ? 4 : 0), 92, 58, 10, down ? COLOR.correct : COLOR.key);
+      text("↵", x0 + 5 * (s + gap) + 70, y + 36 + (down ? 4 : 0), 38);
+    });
+  }
+}
+function points(t) {
+  const rows = [100, 80, 60, 40, 25, 15];
+  text("Аракет", 118, 62, 30, { align: "left", weight: 500 });
+  text("Упай", 842, 62, 30, { align: "right", weight: 500 });
+  rows.forEach((p, i) => {
+    const y = 96 + i * 74, k = ease((t - 38.7 - i * 0.18) / 0.7);
+    text(String(i + 1), 146, y + 29, 38);
+    box(196, y, 8 + 540 * (p / 100) * k, 58, 8, COLOR.correct);
+    text(String(Math.round(p * k)), 842, y + 29, 40, { align: "right", weight: 800 });
+  });
+}
+function streak(t) {
+  text("Кошумча упай", W / 2, 120, 44);
+  for (let i = 0; i < 6; i++) {
+    const k = ease((t - 44.4 - i * 0.4) / 0.4), x = 99 + i * 129;
+    layer(k, () => {
+      tile(x, 210 + 30 * (1 - k), 116, i ? `+${i * 5}` : "0", i ? "correct" : "absent", { font: 0.4 });
+      text(`${i + 1}-күн`, x + 58, 366, 32, { weight: 600 });
+    });
+  }
+  layer(clamp((t - 49.3) / 0.4), () => text("Эң көбү +25", W / 2, 460, 38));
+}
+function modes(t) {
+  const card = (x, from, title, lines) => layer(ease((t - from) / 0.5), () => {
+    box(x, 70, 390, 430, 20, COLOR.panel, "rgba(255,255,255,.25)");
+    box(x + 24, 96, 342, 78, 12, COLOR.correct);
+    text(title, x + 195, 135, 38);
+    lines.forEach((s, i) => text(s, x + 195, 236 + i * 50, 33, { weight: 600 }));
+  });
+  card(80, 55, "Күндүн сөзү", ["Күнүнө бир жолу", "ойнолот.", "", "Упайы толук."]);
+  card(490, 58.8, "Чексиз режим", ["Каалаганча ойноңуз.", "Упайы 5 эсе аз.", "", "Күнүнө алгачкы", "3 оюн эсептелет."]);
+}
+
+function render(t, clock = t) {
+  g.globalAlpha = 1;
+  background();
+  layer(Math.min(1, (4 - t) / 0.4), () => {
+    tunduk(W / 2, 235, 330, clock * 0.12);
+    text("Кантип ойнойт?", W / 2, 470, 76, { weight: 800 });
+    text("Кыргыз Wordle", W / 2, 555, 42, { weight: 500 });
+  });
+  for (const [from, to, scene] of [[4, 38.4, board], [38.4, 44, points], [44, 52.2, streak], [52.2, 66.4, modes]]) {
+    layer(span(t, from, to), () => {
+      g.translate(0, 148);
+      scene(t);
+    });
+  }
+  layer(clamp((t - 66.4) / 0.4), () => {
+    tunduk(W / 2, 210, 300, clock * 0.12);
+    text("Рейтингге кирүү үчүн", W / 2, 430, 44, { weight: 600 });
+    text("аккаунтуңузга кириңиз.", W / 2, 486, 44, { weight: 600 });
+    text("Ийгилик!", W / 2, 596, 76, { weight: 800 });
+  });
+  caption(t);
+}
+
+/* ---------- MP4: H.264 и AAC из WebCodecs + минимальный контейнер ---------- */
+const u8 = (...a) => new Uint8Array(a.flatMap((x) => [...x]));
+const n16 = (v) => [v >> 8 & 255, v & 255];
+const n32 = (v) => [v >>> 24, v >> 16 & 255, v >> 8 & 255, v & 255];
+const zero = (n) => Array(n).fill(0);
+const ascii = (s) => [...s].map((c) => c.charCodeAt(0));
+const atom = (type, ...parts) => { const b = u8(...parts); return u8(n32(b.length + 8), ascii(type), b); };
+const MATRIX = [65536, 0, 0, 0, 65536, 0, 0, 0, 0x40000000].flatMap(n32);
+
+/** tracks: [{ timescale, tick, samples: [{data, key}], video?, entry }] */
+function mux(tracks) {
+  // Кадры и звук лежат вперемешку по секундам, чтобы видео играло во время загрузки
+  const chunks = [];
+  for (const tr of tracks) {
+    tr.chunks = [];
+    tr.samples.forEach((sample, i) => {
+      const sec = Math.floor(i * tr.tick / tr.timescale);
+      const chunk = (tr.chunks[sec] ??= { sec, samples: [] });
+      chunk.samples.push(sample.data);
+    });
+    chunks.push(...tr.chunks);
+  }
+  chunks.sort((a, b) => a.sec - b.sec);
+  const seconds = (tr) => tr.samples.length * tr.tick / tr.timescale;
+  const ms = (tr) => Math.round(seconds(tr) * 1000);
+
+  const trak = (tr, id) => {
+    const n = tr.samples.length, length = n * tr.tick;
+    const keys = tr.samples.flatMap((s, i) => (s.key ? [i + 1] : []));
+    return atom("trak",
+      atom("tkhd", n32(3), zero(8), n32(id), zero(4), n32(ms(tr)), zero(12), n16(tr.video ? 0 : 256), zero(2), MATRIX,
+        n32(tr.video ? W << 16 : 0), n32(tr.video ? H << 16 : 0)),
+      atom("mdia",
+        atom("mdhd", zero(12), n32(tr.timescale), n32(length), n16(tr.video ? 0x55c4 : 0x2e5a), zero(2)), // und / kir
+        atom("hdlr", zero(8), ascii(tr.video ? "vide" : "soun"), zero(12), ascii(tr.video ? "video" : "audio"), [0]),
+        atom("minf",
+          tr.video ? atom("vmhd", n32(1), zero(8)) : atom("smhd", zero(8)),
+          atom("dinf", atom("dref", zero(4), n32(1), atom("url ", n32(1)))),
+          atom("stbl",
+            atom("stsd", zero(4), n32(1), tr.entry),
+            atom("stts", zero(4), n32(1), n32(n), n32(tr.tick)),
+            ...(tr.video ? [atom("stss", zero(4), n32(keys.length), keys.flatMap(n32))] : []),
+            atom("stsc", zero(4), n32(tr.chunks.length), tr.chunks.flatMap((c, i) => [...n32(i + 1), ...n32(c.samples.length), ...n32(1)])),
+            atom("stsz", zero(8), n32(n), tr.samples.flatMap((s) => n32(s.data.length))),
+            atom("stco", zero(4), n32(tr.chunks.length), tr.chunks.flatMap((c) => n32(c.offset || 0)))))));
+  };
+  const moov = () => atom("moov",
+    atom("mvhd", zero(12), n32(1000), n32(Math.max(...tracks.map(ms))), n32(65536), n16(256), zero(10), MATRIX, zero(24), n32(tracks.length + 1)),
+    ...tracks.map((tr, i) => trak(tr, i + 1)));
+
+  const ftyp = atom("ftyp", ascii("isom"), n32(512), ascii("isomavc1mp42"));
+  const start = ftyp.length + moov().length + 8;
+  let offset = start;
+  for (const c of chunks) {
+    c.offset = offset;
+    for (const d of c.samples) offset += d.length;
+  }
+  return new Blob([ftyp, moov(), u8(n32(offset - start + 8), ascii("mdat")), ...chunks.flatMap((c) => c.samples)]);
+}
+
+const videoEntry = (avcC) => atom("avc1", zero(6), n16(1), zero(16), n16(W), n16(H),
+  n32(0x480000), n32(0x480000), zero(4), n16(1), zero(32), n16(24), [255, 255], atom("avcC", avcC));
+const tag = (id, ...parts) => { const b = u8(...parts); return u8([id, b.length], b); };
+const audioEntry = (config) => atom("mp4a", zero(6), n16(1), zero(8), n16(1), n16(16), zero(4), n32(RATE << 16),
+  atom("esds", zero(4), tag(3, n16(1), [0],
+    tag(4, [0x40, 0x15], zero(3), n32(AUDIO_BITRATE), n32(AUDIO_BITRATE), tag(5, config)),
+    tag(6, [2]))));
+
+/* ---------- Озвучка ---------- */
+const RATE = 48000, AUDIO_BITRATE = 96_000;
+async function voiceTrack() {
+  const ctx = new OfflineAudioContext(1, Math.ceil(RATE * DURATION), RATE);
+  let from = 0;
+  for (const [name, , , length] of SEGMENTS) {
+    const file = await fetch(`/voice/${name}.wav`);
+    if (!file.ok) throw new Error(`voice/${name}.wav`);
+    const src = ctx.createBufferSource();
+    src.buffer = await ctx.decodeAudioData(await file.arrayBuffer());
+    if (src.buffer.duration + VOICE_DELAY > length) throw new Error(`${name}: үн көрүнүштөн узун`);
+    src.connect(ctx.destination);
+    src.start(from + VOICE_DELAY);
+    from += length;
+  }
+  return (await ctx.startRendering()).getChannelData(0);
+}
+async function encodeAudio(pcm) {
+  const samples = [];
+  let config, failure;
+  const encoder = new AudioEncoder({
+    output(chunk, meta) {
+      const data = new Uint8Array(chunk.byteLength);
+      chunk.copyTo(data);
+      samples.push({ data });
+      if (meta?.decoderConfig?.description) config ??= new Uint8Array(meta.decoderConfig.description);
+    },
+    error: (e) => { failure = e; },
+  });
+  encoder.configure({ codec: "mp4a.40.2", sampleRate: RATE, numberOfChannels: 1, bitrate: AUDIO_BITRATE });
+  for (let i = 0; i < pcm.length; i += 9600) {
+    const data = pcm.slice(i, i + 9600);
+    encoder.encode(new AudioData({ format: "f32-planar", sampleRate: RATE, numberOfFrames: data.length, numberOfChannels: 1, timestamp: Math.round(i * 1e6 / RATE), data }));
+  }
+  await encoder.flush();
+  if (failure) throw failure;
+  return { timescale: RATE, tick: 1024, samples, entry: audioEntry(config) };
+}
+
+const post = (name, body) => fetch(`/${name}`, { method: "POST", body });
+const jpeg = () => new Promise((ok) => canvas.toBlob(ok, "image/jpeg", 0.85));
+
+try {
+  render(3); await post("rules-poster.jpg", await jpeg());
+  if (location.search === "?stills") {
+    for (const t of [7, 11.2, 12.7, 16, 20, 29, 35.2, 42, 50.5, 62, 70]) {
+      render(t); await post(`still-${String(t).padStart(4, "0")}.jpg`, await jpeg());
+    }
+  }
+  const audio = await encodeAudio(await voiceTrack());
+  const samples = [];
+  let avcC, failure;
+  const encoder = new VideoEncoder({
+    output(chunk, meta) {
+      const data = new Uint8Array(chunk.byteLength);
+      chunk.copyTo(data);
+      samples.push({ data, key: chunk.type === "key" });
+      if (meta?.decoderConfig?.description) avcC ??= new Uint8Array(meta.decoderConfig.description);
+    },
+    error: (e) => { failure = e; },
+  });
+  encoder.configure({ codec: "avc1.4d0028", width: W, height: H, framerate: FPS, bitrate: 400_000, avc: { format: "avc" } });
+  for (let i = 0; i < FPS * DURATION && !failure; i++) {
+    render(sceneTime(i / FPS), i / FPS);
+    const frame = new VideoFrame(canvas, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
+    encoder.encode(frame, { keyFrame: i % (FPS * 5) === 0 });
+    frame.close();
+    while (encoder.encodeQueueSize > 8) await new Promise((r) => setTimeout(r));
+  }
+  if (!failure) await encoder.flush();
+  if (failure) throw failure;
+  await post("rules.mp4", mux([{ timescale: FPS, tick: 1, samples, video: true, entry: videoEntry(avcC) }, audio]));
+  await post("done");
+} catch (e) {
+  await post("error", String(e.stack || e));
+}
+</script>

@@ -1,11 +1,13 @@
 
 from sqlalchemy import (
     Column,
+    Date,
     Integer,
     String,
     DateTime,
     ForeignKey,
     JSON,
+    UniqueConstraint,
     func
 )
 from sqlalchemy.orm import relationship
@@ -37,6 +39,10 @@ class Word(Base):
 
 class Game(Base):
     __tablename__ = "games"
+    # Слово дня — одна партия в день на игрока (у гостей user_id = NULL)
+    __table_args__ = (
+        UniqueConstraint("user_id", "daily_date", name="uq_games_user_daily"),
+    )
 
     game_id = Column(String(36), primary_key=True)
 
@@ -46,6 +52,10 @@ class Game(Base):
     attempts = Column(Integer, default=0, nullable=False)
     status = Column(String(20), default="in_progress", nullable=False)
 
+    # Дата слова дня; NULL — чексиз режим
+    daily_date = Column(Date, nullable=True)
+
+    # Время первого хода и конца партии, UTC
     started_at = Column(DateTime, server_default=func.now())
     finished_at = Column(DateTime, nullable=True)
 

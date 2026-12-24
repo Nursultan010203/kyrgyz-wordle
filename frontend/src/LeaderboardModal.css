@@ -1,0 +1,51 @@
+.lb-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+.lb-tab {
+  padding: 7px 12px;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--control);
+  border: 1px solid transparent;
+  border-radius: 999px;
+}
+.lb-tab:hover { background: var(--control-hover); }
+.lb-tab[aria-pressed="true"] { background: var(--correct); font-weight: 700; }
+
+/* высота не прыгает при переключении вкладок */
+.lb-content { min-height: 260px; }
+
+.lb-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+}
+.lb-table th,
+.lb-table td {
+  padding: 10px 6px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+}
+.lb-table th { color: var(--muted); font-size: 13px; font-weight: 500; }
+.lb-table tbody tr:last-child td { border-bottom: 0; }
+.lb-table .lb-num {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.lb-table td.lb-num:last-child { font-weight: 700; }
+.lb-rank { width: 38px; font-variant-numeric: tabular-nums; }
+.lb-name { overflow-wrap: anywhere; }
+.lb-table .is-me { background: rgba(83, 141, 78, 0.25); }
+.lb-you {
+  margin-left: 8px;
+  padding: 1px 7px;
+  font-size: 12px;
+  border-radius: 999px;
+  background: var(--correct);
+}
+.lb-table .lb-gap td { padding: 2px; text-align: center; color: var(--muted); }
+.lb-guest { margin: 16px 0 0; text-align: center; }
