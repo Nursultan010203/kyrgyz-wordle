@@ -60,3 +60,5 @@ export function shareText(game) {
   const grid = game.guesses.map((g) => g.result.map((r) => EMOJI[r]).join(""));
   return [`Кыргыз Wordle · ${title} · ${tries}/${ROWS}`, "", ...grid].join("\n");
 }
+
+export const MIN_PASSWORD = 8;

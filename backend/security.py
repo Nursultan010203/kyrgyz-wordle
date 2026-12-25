@@ -1,10 +1,12 @@
 
+import hashlib
 import os
 
 import jwt
 from datetime import datetime, timedelta, timezone
 from dotenv import load_dotenv
 from pwdlib import PasswordHash
+from pwdlib.exceptions import UnknownHashError
 
 load_dotenv()
 
@@ -25,7 +27,16 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(password: str, hashed_password: str) -> bool:
-    return password_hash.verify(password, hashed_password)
+    try:
+        return password_hash.verify(password, hashed_password)
+    except UnknownHashError:
+        # Аккаунт Google или Apple: пароля нет
+        return False
+
+
+def password_version(hashed_password: str) -> str:
+    """Метка в токене: после смены пароля прежние сессии не действуют."""
+    return hashlib.sha256(hashed_password.encode()).hexdigest()[:16]
 
 
 def create_access_token(data: dict) -> str:

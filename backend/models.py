@@ -17,6 +17,10 @@ from sqlalchemy.orm import relationship
 from backend.database import Base
 
 
+# Вместо хеша у аккаунтов, созданных через Google или Apple
+NO_PASSWORD = "!"
+
+
 class User(Base):
     __tablename__ = "users"
 
@@ -26,6 +30,50 @@ class User(Base):
     created_at = Column(DateTime, server_default=func.now())
 
     games = relationship("Game", back_populates="user")
+
+    @property
+    def has_password(self) -> bool:
+        return self.password_hash != NO_PASSWORD
+
+
+class OAuthIdentity(Base):
+    """Аккаунт Google или Apple, привязанный к игроку"""
+    __tablename__ = "oauth_identities"
+    __table_args__ = (
+        UniqueConstraint("user_id", "provider", name="uq_oauth_user_provider"),
+    )
+
+    provider = Column(String(10), primary_key=True)
+    # Постоянный id у провайдера; email для этого не годится, он меняется.
+    # Google различает регистр, а обычное сравнение MySQL — нет
+    subject = Column(
+        String(255).with_variant(String(255, collation="utf8mb4_bin"), "mysql"),
+        primary_key=True,
+    )
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    created_at = Column(DateTime, server_default=func.now())
+
+
+class UserEmail(Base):
+    """Подтверждённая почта игрока; неподтверждённые сюда не попадают"""
+    __tablename__ = "user_emails"
+
+    user_id = Column(Integer, ForeignKey("users.id"), primary_key=True)
+    email = Column(String(254), unique=True, nullable=False)
+    verified_at = Column(DateTime, nullable=False)
+
+    user = relationship("User")
+
+
+class EmailToken(Base):
+    """Одноразовые ссылки из писем"""
+    __tablename__ = "email_tokens"
+
+    token_hash = Column(String(64), primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    email = Column(String(254), nullable=False)
+    purpose = Column(String(10), nullable=False)
+    expires_at = Column(DateTime, nullable=False)
 
 
 class Word(Base):

@@ -36,11 +36,18 @@ async function loadGame({ mode, day, token, forceNew }) {
       if (err.status !== 404) throw err;
     }
   }
-  return api("/game/start", { token, body: { mode, force_new: forceNew } });
+  // После входа сегодняшняя партия гостя переходит в аккаунт
+  const guestId = token && mode === "daily" ? localStorage.getItem(key) : null;
+  const data = await api("/game/start", {
+    token,
+    body: { mode, force_new: forceNew, guest_game_id: guestId },
+  });
+  if (guestId) localStorage.removeItem(key);
+  return data;
 }
 
 export default function App() {
-  const { user, token, ready, logout } = useAuth();
+  const { user, token, ready, landing, logout } = useAuth();
 
   const [modal, setModal] = useState(() =>
     localStorage.getItem("kw_help_seen") ? null : "help"
@@ -99,6 +106,13 @@ export default function App() {
       loadId.current++;
     };
   }, [ready, load]);
+
+  // Возврат от Google/Apple или переход по ссылке из письма
+  useEffect(() => {
+    if (!ready) return; // load() при запуске очищает сообщение
+    if (landing.message) setMessage(landing.message);
+    if (landing.view || landing.notice) setModal("landing");
+  }, [ready, landing]);
 
   // Сообщение само исчезает
   useEffect(() => {
@@ -306,6 +320,14 @@ export default function App() {
       {modal === "help" && <HelpModal onClose={closeModal} />}
       {(modal === "auth" || modal === "expired") && (
         <AuthModal onClose={closeModal} expired={modal === "expired"} />
+      )}
+      {modal === "landing" && (
+        <AuthModal
+          onClose={closeModal}
+          start={landing.view}
+          notice={landing.notice}
+          resetToken={landing.resetToken}
+        />
       )}
       {modal === "profile" && user && (
         <ProfileModal token={token} onClose={closeModal} onExpired={onExpired} />

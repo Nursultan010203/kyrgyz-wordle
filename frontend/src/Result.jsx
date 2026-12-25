@@ -51,10 +51,14 @@ export default function Result({
   return (
     <section className="result">
       <h2>{won ? "Азамат! Сөздү таптыңыз!" : "Бул жолу болбой калды"}</h2>
-      {!won && (
-        <p>
-          Сөз: <span className="answer">{game.secret_word}</span>
-        </p>
+      {(game.meaning || !won) && (
+        <div className="word-card">
+          <p>
+            <span className="answer">{game.secret_word}</span>
+            {game.meaning && <span lang="ru"> — {game.meaning}</span>}
+          </p>
+          {game.example && <p className="muted">{game.example}</p>}
+        </div>
       )}
 
       <div className="result-facts">
@@ -75,7 +79,13 @@ export default function Result({
       {!daily && won && game.points === 0 && (
         <p className="muted">Чексиз режимде күнүнө алгачкы 3 оюн гана упай берет.</p>
       )}
-      {isGuest && <p className="muted">Упай топтоо үчүн аккаунтуңузга кириңиз.</p>}
+      {isGuest && (
+        <p className="muted">
+          {daily
+            ? "Аккаунтуңузга кирсеңиз, бул оюн рейтингге кошулат."
+            : "Упай топтоо үчүн аккаунтуңузга кириңиз."}
+        </p>
+      )}
 
       <div className="result-actions">
         {!daily && (

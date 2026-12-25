@@ -1,16 +1,25 @@
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 
+from backend import mailer
+from backend.account_email import normalize_email, send_verification
 from backend.database import SessionLocal
+from backend.login_limit import (
+    client_ip,
+    limit_mail,
+    login_limiter,
+    reject_if,
+)
 from backend.models import User
 from backend.schemas import TokenResponse, UserCreate, UserResponse
 from backend.security import (
     create_access_token,
     decode_access_token,
     hash_password,
+    password_version,
     verify_password,
 )
 
@@ -28,6 +37,15 @@ def get_db():
         db.close()
 
 
+def issue_access_token(user: User) -> dict:
+    return {
+        "access_token": create_access_token(
+            {"sub": str(user.id), "pv": password_version(user.password_hash)}
+        ),
+        "token_type": "bearer",
+    }
+
+
 @router.post(
     "/register",
     response_model=UserResponse,
@@ -35,6 +53,8 @@ def get_db():
 )
 def register_user(
     user_data: UserCreate,
+    request: Request,
+    background: BackgroundTasks,
     db: Session = Depends(get_db)
 ):
     existing_user = db.query(User).filter(
@@ -56,17 +76,32 @@ def register_user(
     db.commit()
     db.refresh(new_user)
 
+    if user_data.email and mailer.is_configured():
+        email = normalize_email(user_data.email)
+        try:
+            limit_mail(request, email)
+        except HTTPException:
+            pass  # аккаунт создан; почту можно добавить в профиле
+        else:
+            background.add_task(send_verification, new_user.id, email)
+
     return new_user
 
 
 @router.post("/login", response_model=TokenResponse)
 def login_user(
+    request: Request,
     form_data: OAuth2PasswordRequestForm = Depends(),
     db: Session = Depends(get_db)
 ):
     user = db.query(User).filter(
         User.username == form_data.username
     ).first()
+
+    # MySQL не различает регистр и диакритику в имени, поэтому считаем по id
+    account = user.id if user else form_data.username.strip().casefold()
+    ip = client_ip(request)
+    reject_if(login_limiter.start(account, ip))
 
     if not user or not verify_password(
         form_data.password,
@@ -77,14 +112,9 @@ def login_user(
             detail="Incorrect username or password"
         )
 
-    access_token = create_access_token(
-        data={"sub": str(user.id)}
-    )
+    login_limiter.success(account, ip)
 
-    return {
-        "access_token": access_token,
-        "token_type": "bearer"
-    }
+    return issue_access_token(user)
 
 
 oauth2_scheme = OAuth2PasswordBearer(
@@ -127,6 +157,15 @@ def get_current_user(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found"
+        )
+
+    # В токенах, выданных до появления метки, её нет
+    if payload.get("pv", password_version(user.password_hash)) != (
+        password_version(user.password_hash)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired token",
         )
 
     return user

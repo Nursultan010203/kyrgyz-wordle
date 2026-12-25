@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import AccountSection from "./AccountSection.jsx";
 import { api } from "./api.js";
 import Modal from "./Modal.jsx";
 import "./ProfileModal.css";
@@ -121,6 +122,8 @@ export default function ProfileModal({ token, onClose, onExpired }) {
                 ))}
               </ul>
             )}
+
+            <AccountSection />
           </>
         )}
     </Modal>

@@ -19,3 +19,5 @@ build/
 # System
 .DS_Store
 Thumbs.db
+# Ключ Apple
+*.p8

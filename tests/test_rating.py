@@ -1,4 +1,4 @@
-"""python -m unittest  (из папки проекта; MySQL не нужен)"""
+u"""python -m unittest  (из папки проекта; MySQL не нужен)"""
 import os
 import tempfile
 import unittest
@@ -10,17 +10,27 @@ _tmp = tempfile.mkdtemp()
 os.environ["DATABASE_URL"] = f"sqlite:///{_tmp}/test.db"
 os.environ.setdefault("SECRET_KEY", "test-secret-key-that-is-long-enough")
 
+from fastapi import HTTPException  # noqa: E402
 from sqlalchemy import event  # noqa: E402
 
 from backend import daily_word, game_sessions  # noqa: E402
 from backend.database import Base, SessionLocal, engine  # noqa: E402
 from backend.import_words import import_words, read_words  # noqa: E402
+from backend.auth import login_user  # noqa: E402
 from backend.leaderboard import (  # noqa: E402
     get_daily_leaderboard,
     get_global_leaderboard,
 )
+from backend.login_limit import (  # noqa: E402
+    PER_ACCOUNT_AND_IP,
+    PER_IP,
+    WINDOW,
+    LoginLimiter,
+)
+from backend.meanings import read_meanings  # noqa: E402
 from backend.models import Game, User, Word  # noqa: E402
 from backend.rating import assign_ranks, compute_stats  # noqa: E402
+from backend.security import hash_password  # noqa: E402
 
 engine.echo = False
 
@@ -49,6 +59,32 @@ def game(status="won", attempts=3, daily=None, day=TODAY, minute=0):
 
 def ago(n):
     return TODAY - timedelta(days=n)
+
+
+class LoginLimit(unittest.TestCase):
+    def setUp(self):
+        self.now = 0
+        self.limiter = LoginLimiter(clock=lambda: self.now)
+
+    def test_blocks_then_lets_in_after_the_window(self):
+        for _ in range(PER_ACCOUNT_AND_IP):
+            self.assertEqual(self.limiter.start(1, "a"), 0)
+        self.assertEqual(self.limiter.start(1, "a"), WINDOW)
+        # Другой аккаунт и другой адрес не задеты
+        self.assertEqual(self.limiter.start(2, "a"), 0)
+        self.assertEqual(self.limiter.start(1, "b"), 0)
+        self.now = WINDOW
+        self.assertEqual(self.limiter.start(1, "a"), 0)
+
+    def test_success_clears_mistakes(self):
+        for _ in range(100):
+            self.assertEqual(self.limiter.start(1, "a"), 0)
+            self.limiter.success(1, "a")
+
+    def test_one_address_cannot_try_many_accounts(self):
+        waits = [self.limiter.start(n, "a") for n in range(PER_IP + 1)]
+        self.assertEqual(waits[:-1], [0] * PER_IP)
+        self.assertGreater(waits[-1], 0)
 
 
 class RatingRules(unittest.TestCase):
@@ -185,6 +221,76 @@ class GameFlow(unittest.TestCase):
         self.assertEqual(first["answers"], len(answers))
         again = import_words(answers, guesses)
         self.assertEqual((again["added"], again["answer flag changed"]), (0, 0))
+
+    def test_every_answer_has_a_meaning(self):
+        self.assertEqual(read_words("answers.txt") - read_meanings().keys(), set())
+
+    def test_meaning_is_hidden_until_the_game_ends(self):
+        with SessionLocal() as db:
+            db.query(Word).filter(Word.word != "КИТЕП").delete()
+            db.add(Word(word="КИРЕТ", is_answer=False))
+            db.commit()
+        game_id = game_sessions.start_game("random")["game_id"]
+        self.assertNotIn("meaning", game_sessions.submit_guess(game_id, "КИРЕТ"))
+        self.assertNotIn("meaning", game_sessions.get_game_state(game_id))
+        self.assertEqual(
+            game_sessions.submit_guess(game_id, "КИТЕП")["meaning"], "книга"
+        )
+        self.assertTrue(game_sessions.get_game_state(game_id)["example"])
+
+    def _user(self, name):
+        with SessionLocal() as db:
+            user = User(username=name, password_hash=hash_password("right-pass"))
+            db.add(user)
+            db.commit()
+            return user.id
+
+    def test_guest_daily_game_moves_to_the_account(self):
+        user_id = self._user("claimer")
+        guest = game_sessions.start_game()["game_id"]
+        won = game_sessions.submit_guess(guest, "КИТЕП")
+        self.assertEqual(won["status"], "won")
+
+        mine = game_sessions.start_game(user_id=user_id, guest_game_id=guest)
+        self.assertEqual((mine["game_id"], mine["points"]), (guest, 100))
+        # Чужую или вторую партию забрать нельзя
+        other = self._user("other")
+        self.assertNotEqual(
+            game_sessions.start_game(user_id=other, guest_game_id=guest)["game_id"],
+            guest,
+        )
+        second = game_sessions.start_game()["game_id"]
+        again = game_sessions.start_game(user_id=user_id, guest_game_id=second)
+        self.assertEqual(again["game_id"], guest)
+
+    def test_only_todays_daily_guest_game_is_moved(self):
+        user_id = self._user("claimer")
+        random_id = game_sessions.start_game("random")["game_id"]
+        old_id = game_sessions.start_game()["game_id"]
+        with SessionLocal() as db:
+            day = daily_word.get_today_date() - timedelta(days=1)
+            db.get(Game, old_id).daily_date = day
+            db.commit()
+        for guest in (random_id, old_id, "no-such-game"):
+            mine = game_sessions.start_game(user_id=user_id, guest_game_id=guest)
+            self.assertNotEqual(mine["game_id"], guest)
+
+    def test_login_is_locked_after_wrong_passwords(self):
+        self._user("locked")
+        request = SimpleNamespace(client=SimpleNamespace(host="test-ip"))
+
+        def login(password):
+            form = SimpleNamespace(username="locked", password=password)
+            with SessionLocal() as db:
+                try:
+                    return bool(login_user(request, form, db))
+                except HTTPException as err:
+                    return err.status_code
+
+        self.assertEqual([login("wrong") for _ in range(4)], [401] * 4)
+        self.assertTrue(login("right-pass"))
+        self.assertEqual([login("wrong") for _ in range(5)], [401] * 5)
+        self.assertEqual(login("right-pass"), 429)
 
     def test_finishing_a_game_on_a_retired_word(self):
         self._add_guess_only_words()

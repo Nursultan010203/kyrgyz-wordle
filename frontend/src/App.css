@@ -202,6 +202,15 @@
 }
 .result h2 { margin: 0 0 2px; font-size: 20px; }
 .result p { margin: 0; }
+.word-card {
+  max-width: 420px;
+  margin: 10px auto 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgb(127 127 127 / 0.14);
+  overflow-wrap: anywhere;
+}
+.result .word-card .muted { margin-top: 4px; }
 .result .answer { font-size: 18px; font-weight: 800; }
 .result-facts {
   display: flex;
