@@ -6,7 +6,7 @@ from sqlalchemy.sql.expression import func
 
 from backend.daily_word import get_daily_word, get_today_date
 from backend.database import SessionLocal
-from backend.game_logic import RETIRED_WORDS, check_word, validate_word
+from backend.game_logic import check_word, validate_word
 from backend.models import Game, Guess, Word
 from backend.rating import MAX_ATTEMPTS, compute_stats
 
@@ -97,7 +97,7 @@ def start_game(
                     else:
                         db.delete(old)
 
-            query = db.query(Word).filter(Word.word.notin_(RETIRED_WORDS))
+            query = db.query(Word).filter(Word.is_answer)
             if category:
                 query = query.filter(Word.category == category)
             if difficulty:
@@ -112,7 +112,7 @@ def start_game(
                 if existing is not None:
                     return _game_state(db, existing)
 
-            secret_word = get_daily_word().upper().strip()
+            secret_word = get_daily_word(daily_date).upper().strip()
             word = db.query(Word).filter(Word.word == secret_word).first()
 
         game = Game(

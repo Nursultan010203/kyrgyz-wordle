@@ -4,8 +4,10 @@
 """
 from sqlalchemy import inspect, text
 
+from backend.daily_word import get_today_date
 from backend.database import Base, SessionLocal, engine
-from backend.models import Game, Word
+from backend.game_logic import RETIRED_WORDS
+from backend.models import DailyWord, Game, Word
 from backend.rating import to_local_date
 
 
@@ -30,8 +32,39 @@ def _mark_old_daily_games(db) -> int:
     return len(seen)
 
 
+def _start_calendar(db) -> int:
+    """Переносит в календарь уже сыгранные слова дня и сегодняшнее слово.
+    Раньше слово дня было номером дня по модулю числа слов."""
+    words = db.query(Word).order_by(Word.id).all()
+    if not words:
+        return 0
+    calendar = {}
+    for day, word_id in (
+        db.query(Game.daily_date, Game.target_word_id)
+        .filter(Game.daily_date.isnot(None))
+        .order_by(Game.started_at)
+    ):
+        calendar.setdefault(day, word_id)
+    today = get_today_date()
+    calendar.setdefault(today, words[today.toordinal() % len(words)].id)
+    db.add_all([DailyWord(date=d, word_id=w) for d, w in calendar.items()])
+    db.query(Word).filter(Word.word.in_(RETIRED_WORDS)).update(
+        {"is_answer": False}, synchronize_session=False
+    )
+    db.commit()
+    return len(calendar)
+
+
 def upgrade():
     Base.metadata.create_all(bind=engine)
+
+    columns = {c["name"] for c in inspect(engine).get_columns("words")}
+    add_calendar = "is_answer" not in columns
+    if add_calendar:
+        with engine.begin() as conn:
+            conn.execute(
+                text("ALTER TABLE words ADD COLUMN is_answer BOOLEAN NOT NULL DEFAULT TRUE")
+            )
 
     columns = {c["name"] for c in inspect(engine).get_columns("games")}
     if "daily_date" not in columns:
@@ -50,6 +83,10 @@ def upgrade():
                     "ON games (user_id, daily_date)"
                 )
             )
+
+    if add_calendar:
+        with SessionLocal() as db:
+            print(f"Daily words in calendar: {_start_calendar(db)}")
 
 
 if __name__ == "__main__":

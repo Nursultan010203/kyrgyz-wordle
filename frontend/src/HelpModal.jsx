@@ -9,6 +9,13 @@ const EXAMPLES = [
 
 const POINTS = [100, 80, 60, 40, 25, 15];
 
+const WORD_SOURCES = [
+  ["Кыргыз Викисөздүгү", "https://ky.wiktionary.org/"],
+  ["English Wiktionary", "https://en.wiktionary.org/"],
+  ["Русский Викисловарь", "https://ru.wiktionary.org/"],
+  ["Кыргыз Википедиясы", "https://ky.wikipedia.org/"],
+];
+
 export default function HelpModal({ onClose }) {
   return (
     <Modal title="Кантип ойнойт?" onClose={onClose}>
@@ -69,6 +76,19 @@ export default function HelpModal({ onClose }) {
         <li>Чексиз режимде упай 5 эсе аз жана күнүнө алгачкы 3 оюн гана эсептелет.</li>
         <li>Рейтингге кирүү үчүн аккаунт керек.</li>
       </ul>
+      {/* Лицензия CC BY-SA 4.0 требует указать источники, см. data/words/SOURCES.md */}
+      <p className="help-credit">
+        Сөздүк:{" "}
+        {WORD_SOURCES.map(([name, url]) => (
+          <span key={url}>
+            <a href={url} target="_blank" rel="noreferrer">{name}</a>,{" "}
+          </span>
+        ))}
+        <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">
+          CC BY-SA 4.0
+        </a>
+        . Сөздөр тандалып алынды.
+      </p>
     </Modal>
   );
 }

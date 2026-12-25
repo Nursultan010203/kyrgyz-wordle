@@ -14,6 +14,7 @@ from sqlalchemy import event  # noqa: E402
 
 from backend import daily_word, game_sessions  # noqa: E402
 from backend.database import Base, SessionLocal, engine  # noqa: E402
+from backend.import_words import import_words, read_words  # noqa: E402
 from backend.leaderboard import (  # noqa: E402
     get_daily_leaderboard,
     get_global_leaderboard,
@@ -148,24 +149,49 @@ class GameFlow(unittest.TestCase):
             game_sessions.get_game_state(first["game_id"])["status"], "lost"
         )
 
-    def test_retired_word_is_out_of_the_game(self):
+    def _add_guess_only_words(self):
         with SessionLocal() as db:
-            retired = Word(word="ТООЛО")
-            db.add(retired)
+            db.add_all([Word(word=w, is_answer=False) for w in ("КИРЕТ", "ТООЛО")])
             db.commit()
-            retired_id = retired.id
-            db.add(Game(game_id="old", target_word_id=retired_id, attempts=0))
-            db.commit()
-        for n in range(8):
-            with patch.object(daily_word, "get_today_date", return_value=ago(n)):
-                self.assertNotEqual(daily_word.get_daily_word(), "ТООЛО")
+
+    def test_guess_only_words_are_accepted_but_never_chosen(self):
+        self._add_guess_only_words()
+        chosen = [daily_word.get_daily_word(ago(-n)) for n in range(6)]
+        # Сначала все слова по разу, затем в том же порядке снова
+        self.assertEqual(set(chosen[:3]), {"КИТЕП", "МЕКТЕ", "БАЛАЛ"})
+        self.assertEqual(chosen[3:], chosen[:3])
+
         game_id = game_sessions.start_game()["game_id"]
+        self.assertEqual(
+            game_sessions.submit_guess(game_id, "кирет")["attempts_used"], 1
+        )
         self.assertIn("error", game_sessions.submit_guess(game_id, "тооло"))
+
         with SessionLocal() as db:
-            db.query(Word).filter(Word.id != retired_id).delete()
+            db.query(Word).filter(Word.is_answer).update({"is_answer": False})
             db.commit()
         self.assertIn("error", game_sessions.start_game("random"))
-        # Начатую раньше партию можно закончить
+
+    def test_daily_word_survives_dictionary_changes(self):
+        before = daily_word.get_daily_word(TODAY)
+        import_words({"СУЛУУ"}, {"СУЛУУ", "КИРЕТ"})
+        self.assertEqual(daily_word.get_daily_word(TODAY), before)
+        self.assertEqual(daily_word.get_daily_word(ago(-1)), "СУЛУУ")
+
+    def test_import_is_repeatable(self):
+        answers, guesses = read_words("answers.txt"), read_words("guesses.txt")
+        self.assertLessEqual(answers, guesses)
+        first = import_words(answers, guesses)
+        self.assertEqual(first["answers"], len(answers))
+        again = import_words(answers, guesses)
+        self.assertEqual((again["added"], again["answer flag changed"]), (0, 0))
+
+    def test_finishing_a_game_on_a_retired_word(self):
+        self._add_guess_only_words()
+        with SessionLocal() as db:
+            word = db.query(Word).filter(Word.word == "ТООЛО").one()
+            db.add(Game(game_id="old", target_word_id=word.id, attempts=0))
+            db.commit()
         self.assertEqual(game_sessions.submit_guess("old", "ТООЛО")["status"], "won")
 
     def test_boards(self):

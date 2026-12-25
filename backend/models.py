@@ -1,5 +1,6 @@
 
 from sqlalchemy import (
+    Boolean,
     Column,
     Date,
     Integer,
@@ -8,7 +9,8 @@ from sqlalchemy import (
     ForeignKey,
     JSON,
     UniqueConstraint,
-    func
+    func,
+    true
 )
 from sqlalchemy.orm import relationship
 
@@ -33,8 +35,22 @@ class Word(Base):
     word = Column(String(10), unique=True, nullable=False)
     difficulty = Column(String(20))
     category = Column(String(50))
+    # True — слово загадывается, False — только принимается как попытка
+    is_answer = Column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
 
     games = relationship("Game", back_populates="target_word")
+
+
+class DailyWord(Base):
+    """Календарь слов дня"""
+    __tablename__ = "daily_words"
+
+    date = Column(Date, primary_key=True)
+    word_id = Column(Integer, ForeignKey("words.id"), nullable=False)
+
+    word = relationship("Word")
 
 
 class Game(Base):
